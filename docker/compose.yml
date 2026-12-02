@@ -99,6 +99,8 @@ services:
       POSTGRES_APP_PASSWORD: admin
       # Match production cut-over: entities/settings/users live in Postgres.
       FEATURE_FLAG_POSTGRES_CORE: 'true'
+      # CI uses PG blank-state only; Mongo migration stamps are absent — same as Uwazi e2e.
+      SKIP_MIGRATION_CHECK: 'true'
       FILES_ROOT_PATH: /app
     volumes:
       - ../.uwazi/log:/app/log

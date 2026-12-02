@@ -105,6 +105,12 @@ for i in $(seq 1 90); do
     echo "Uwazi is up (HTTP $code)"
     break
   fi
+  # Fail fast if the backend container exited (e.g. migration gate).
+  if ! "${COMPOSE[@]}" ps --status running --services 2>/dev/null | grep -qx uwazi; then
+    echo "Uwazi container is not running (HTTP '${code:-none}'); logs:"
+    "${COMPOSE[@]}" logs --tail=80 uwazi || true
+    exit 1
+  fi
   sleep 2
   if [[ "$i" -eq 90 ]]; then
     echo "Uwazi did not become ready (last HTTP '${code:-none}'); body:"
