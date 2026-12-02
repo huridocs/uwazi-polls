@@ -1,9 +1,10 @@
 /* Poll player — ?poll=<sharedId> (defaults to GTI 2026)
- * Expects PollRequired + PollExport (lib/) when published via seed:pages.
+ * Expects PollRequired + PollExport + PollI18n (lib/) when published via seed:pages.
  */
 (function () {
   var PR = typeof PollRequired !== "undefined" ? PollRequired : null;
   var PE = typeof PollExport !== "undefined" ? PollExport : null;
+  var I18N = typeof PollI18n !== "undefined" ? PollI18n : null;
   var NS = "[Poll] ";
   var CONFIG = {
     defaultPollId: "",
@@ -71,7 +72,55 @@
     tocOpen: false,
     /** Multi-select TOC filters; empty/all-false = show everything. */
     tocFilters: { answered: false, pending: false, instructions: false },
+    /** Active UI/content locale (Uwazi path + installed languages). */
+    locale: "en",
   };
+
+  function t(key, vars) {
+    if (I18N) return I18N.t(state.locale, key, vars);
+    return key;
+  }
+
+  function entityLanguage() {
+    return state.locale || "en";
+  }
+
+  async function resolveActiveLocale() {
+    var pathLocale = I18N ? I18N.localeFromPath(window.location.pathname) : "";
+    var installed = [];
+    var defaultLocale = "en";
+    try {
+      var settings = await api("GET", "/api/settings");
+      var langs = (settings && settings.languages) || [];
+      installed = langs
+        .map(function (l) {
+          return l && l.key;
+        })
+        .filter(Boolean);
+      var def = langs.find(function (l) {
+        return l && l.default;
+      });
+      if (def && def.key) defaultLocale = def.key;
+    } catch (e) {
+      /* keep defaults */
+    }
+    state.locale = I18N
+      ? I18N.resolveLocale({
+          pathLocale: pathLocale,
+          installedLocales: installed,
+          defaultLocale: defaultLocale,
+        })
+      : pathLocale || defaultLocale || "en";
+    applyStaticChrome();
+  }
+
+  function applyStaticChrome() {
+    if (previewBannerEl) {
+      previewBannerEl.textContent = t("preview_banner");
+    }
+    var status = document.getElementById("pp-status");
+    if (status) status.textContent = t("loading");
+  }
 
   function isReadOnly() {
     return !!(state.preview || state.done);
@@ -164,6 +213,7 @@
       headers: {
         "X-Requested-With": "XMLHttpRequest",
         Accept: "application/json",
+        "Content-Language": entityLanguage(),
       },
     };
     if (body !== undefined) {
@@ -495,7 +545,7 @@
     var html = exportApi.buildPrintHtml(buildExportSnapshot());
     var w = window.open("", "_blank");
     if (!w) {
-      window.alert("Pop-up blocked. Allow pop-ups to print or save as PDF.");
+      window.alert(t("popup_blocked"));
       return;
     }
     w.document.open();
@@ -514,8 +564,12 @@
   function tocExportButtonsHtml() {
     return (
       '<div class="pp-toc-export">' +
-      '<button type="button" class="pp-btn-secondary" id="pp-export-print">Print</button>' +
-      '<button type="button" class="pp-btn-secondary" id="pp-export-csv">Download CSV</button>' +
+      '<button type="button" class="pp-btn-secondary" id="pp-export-print">' +
+      escapeHtml(t("print")) +
+      "</button>" +
+      '<button type="button" class="pp-btn-secondary" id="pp-export-csv">' +
+      escapeHtml(t("download_csv")) +
+      "</button>" +
       "</div>"
     );
   }
@@ -550,7 +604,7 @@
   }
 
   function tocToggleButton() {
-    var label = state.tocOpen ? "Back to question" : "Contents";
+    var label = state.tocOpen ? t("back_to_question") : t("contents");
     var icon = state.tocOpen
       ? '<svg class="pp-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>'
       : '<svg class="pp-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>';
@@ -580,7 +634,8 @@
   function sectionGuidanceLinkHtml() {
     return (
       '<button type="button" class="pp-link pp-guidance-corner" id="pp-section-guidance">' +
-      "Section instructions</button>"
+      escapeHtml(t("section_instructions")) +
+      "</button>"
     );
   }
 
@@ -596,11 +651,10 @@
     if (!item) return;
     var section = item.section;
     var guidance = sectionGuidanceItems(section.sharedId);
-    var title =
-      "Section " +
-      (metaVal(section, "poll_number") || "") +
-      " — " +
-      (section.title || "Instructions");
+    var title = t("section_prefix", {
+      number: metaVal(section, "poll_number") || "",
+      title: section.title || t("instructions"),
+    });
     var html = "";
     html +=
       '<div class="pp-guidance-backdrop" id="pp-guidance-backdrop" role="presentation">';
@@ -609,11 +663,18 @@
     html += '<div class="pp-guidance-modal-head">';
     html += '<h2 id="pp-guidance-title">' + escapeHtml(title) + "</h2>";
     html +=
-      '<button type="button" class="pp-btn" id="pp-guidance-close" aria-label="Close">Close</button>';
+      '<button type="button" class="pp-btn" id="pp-guidance-close" aria-label="' +
+      escapeHtml(t("close")) +
+      '">' +
+      escapeHtml(t("close")) +
+      "</button>";
     html += "</div>";
     html += '<div class="pp-guidance-modal-body">';
     if (!guidance.length) {
-      html += '<p class="pp-muted">No instructions for this section.</p>';
+      html +=
+        '<p class="pp-muted">' +
+        escapeHtml(t("no_section_instructions")) +
+        "</p>";
     } else {
       guidance.forEach(function (q) {
         var qText = metaVal(q, "poll_question_text") || q.title || "";
@@ -674,7 +735,7 @@
       html += '<div class="pp-guidance-modal-head">';
       html +=
         '<h2 id="pp-confirm-title">' +
-        escapeHtml(opts.title || "Confirm") +
+        escapeHtml(opts.title || t("confirm")) +
         "</h2>";
       html += "</div>";
       html += '<div class="pp-guidance-modal-body">';
@@ -686,11 +747,11 @@
       html += '<div class="pp-confirm-actions">';
       html +=
         '<button type="button" class="pp-btn" id="pp-confirm-cancel">' +
-        escapeHtml(opts.cancelLabel || "Cancel") +
+        escapeHtml(opts.cancelLabel || t("cancel")) +
         "</button>";
       html +=
         '<button type="button" class="pp-btn pp-btn-primary" id="pp-confirm-ok">' +
-        escapeHtml(opts.confirmLabel || "Confirm") +
+        escapeHtml(opts.confirmLabel || t("confirm")) +
         "</button>";
       html += "</div></div></div>";
 
@@ -739,15 +800,16 @@
       '<div class="pp-bar"><span style="width:' +
       pct +
       '%"></span></div>' +
-      "<span>Section " +
-      secNum +
-      "/" +
-      secTotal +
-      " · " +
-      stats.answered +
-      "/" +
-      stats.total +
-      " answered</span>" +
+      "<span>" +
+      escapeHtml(
+        t("progress_label", {
+          secNum: secNum,
+          secTotal: secTotal,
+          answered: stats.answered,
+          total: stats.total,
+        }),
+      ) +
+      "</span>" +
       "</div></div>"
     );
   }
@@ -772,21 +834,26 @@
       tocToggleButton() +
       tocExportButtonsHtml() +
       "</div>";
-    html += '<h2 class="pp-toc-heading">Contents &amp; progress</h2>';
+    html +=
+      '<h2 class="pp-toc-heading">' + escapeHtml(t("toc_heading")) + "</h2>";
     if (state.done) {
       html +=
-        '<p class="pp-muted pp-toc-readonly-note">Session accepted — answers are read-only. Print or download CSV anytime.</p>';
+        '<p class="pp-muted pp-toc-readonly-note">' +
+        escapeHtml(t("toc_readonly")) +
+        "</p>";
     }
     html +=
       '<p class="pp-muted pp-toc-summary">' +
-      statsAll.answered +
-      " of " +
-      statsAll.total +
-      " answerable questions completed (" +
-      (statsAll.total
-        ? Math.round((statsAll.answered / statsAll.total) * 100)
-        : 0) +
-      "%)</p>";
+      escapeHtml(
+        t("toc_summary", {
+          answered: statsAll.answered,
+          total: statsAll.total,
+          pct: statsAll.total
+            ? Math.round((statsAll.answered / statsAll.total) * 100)
+            : 0,
+        }),
+      ) +
+      "</p>";
     function filterPill(key, cls, label) {
       var on = state.tocFilters[key];
       return (
@@ -804,14 +871,20 @@
     }
     html +=
       '<p class="pp-toc-legend">' +
-      filterPill("answered", "pp-toc-answered", "Answered") +
-      filterPill("pending", "pp-toc-pending", "Not answered") +
-      filterPill("instructions", "pp-toc-instructions", "Instructions") +
-      '<span class="pp-toc-pill pp-toc-current-mark" title="Highlight only — not a filter">Current</span>' +
+      filterPill("answered", "pp-toc-answered", t("answered")) +
+      filterPill("pending", "pp-toc-pending", t("not_answered")) +
+      filterPill("instructions", "pp-toc-instructions", t("instructions")) +
+      '<span class="pp-toc-pill pp-toc-current-mark" title="' +
+      escapeHtml(t("current")) +
+      '">' +
+      escapeHtml(t("current")) +
+      "</span>" +
       "</p>";
     if (tocFiltersActive()) {
       html +=
-        '<p class="pp-muted pp-toc-filter-hint">Showing filtered items — click pills again to adjust (none selected = all).</p>';
+        '<p class="pp-muted pp-toc-filter-hint">' +
+        escapeHtml(t("toc_filter_hint")) +
+        "</p>";
     }
 
     orderedSections().forEach(function (section) {
@@ -836,7 +909,10 @@
         if (required) cls += " pp-toc-required";
         if (required && status === "pending") cls += " pp-toc-required-missing";
         var num = metaVal(q, "poll_number") || "";
-        var prefix = type === "instructions" ? "Info" : "Q" + num;
+        var prefix =
+          type === "instructions"
+            ? t("info_prefix")
+            : t("q_prefix", { number: num });
         sectionItemsHtml +=
           '<li class="pp-toc-item-wrap"><button type="button" class="' +
           cls +
@@ -848,7 +924,9 @@
           escapeHtml(shortQuestionLabel(q)) +
           "</span>" +
           (required
-            ? '<span class="pp-toc-req" title="Required question">*</span>'
+            ? '<span class="pp-toc-req" title="' +
+              escapeHtml(t("required_mark_title")) +
+              '">*</span>'
             : "") +
           "</button></li>";
       });
@@ -860,10 +938,10 @@
         escapeHtml(section.sharedId) +
         '">' +
         escapeHtml(
-          "Section " +
-            (metaVal(section, "poll_number") || "") +
-            " — " +
-            section.title,
+          t("section_prefix", {
+            number: metaVal(section, "poll_number") || "",
+            title: section.title || "",
+          }),
         ) +
         "</button>" +
         '<span class="pp-toc-section-stats">' +
@@ -1030,17 +1108,17 @@
     var type = questionType(q);
     if (type === "instructions") return null;
     if (type === "choice" || type === "choice_and_text") {
-      if (!form.options.length) return "Please select an option.";
+      if (!form.options.length) return t("validate_option");
     }
-    if (type === "free_text" && !form.text) return "Please enter an answer.";
+    if (type === "free_text" && !form.text) return t("validate_text");
     if (
       type === "numeric" &&
       (form.numeric === null || Number.isNaN(form.numeric))
     ) {
-      return "Please enter a number.";
+      return t("validate_number");
     }
     if (type === "date" && (form.date === null || form.date === undefined)) {
-      return "Please select a date.";
+      return t("validate_date");
     }
     return null;
   }
@@ -1049,13 +1127,21 @@
     if (state.done && !state.preview && !state.reviewMode) {
       renderShell(
         '<div class="pp-done">' +
-          "<h2>Thank you</h2>" +
-          '<p class="pp-done-message">Your answers for <strong>' +
-          escapeHtml(state.poll.title) +
-          "</strong> have been accepted.</p>" +
-          '<p class="pp-done-hint">If you need to change answers later, contact an administrator to reopen the session.</p>' +
+          "<h2>" +
+          escapeHtml(t("thank_you")) +
+          "</h2>" +
+          '<p class="pp-done-message">' +
+          escapeHtml(
+            t("thank_you_message", { title: state.poll.title || "" }),
+          ) +
+          "</p>" +
+          '<p class="pp-done-hint">' +
+          escapeHtml(t("thank_you_hint")) +
+          "</p>" +
           '<div class="pp-done-actions">' +
-          '<button type="button" class="primary" id="pp-review-answers">Review answers</button>' +
+          '<button type="button" class="primary" id="pp-review-answers">' +
+          escapeHtml(t("review_answers")) +
+          "</button>" +
           "</div>" +
           "</div>",
       );
@@ -1080,31 +1166,43 @@
     html +=
       '<p class="pp-section">' +
       escapeHtml(
-        "Section " +
-          (metaVal(section, "poll_number") || "") +
-          " — " +
-          section.title,
+        t("section_prefix", {
+          number: metaVal(section, "poll_number") || "",
+          title: section.title || "",
+        }),
       ) +
       "</p>";
     html += progressHtml();
 
     if (type === "instructions") {
       html +=
-        '<p class="pp-muted pp-guidance-note">These are instructions for the section — no answer required.</p>';
+        '<p class="pp-muted pp-guidance-note">' +
+        escapeHtml(t("guidance_note")) +
+        "</p>";
       html +=
         '<div class="pp-instructions"><div class="pp-qtext">' +
         escapeHtml(qText) +
         "</div></div>";
     } else {
       html +=
-        '<p class="pp-qnum">Question ' +
-        (metaVal(q, "poll_number") || "") +
-        " in this section</p>";
+        '<p class="pp-qnum">' +
+        escapeHtml(
+          t("question_in_section", {
+            number: metaVal(q, "poll_number") || "",
+          }),
+        ) +
+        "</p>";
       html += '<p class="pp-qtext">' + escapeHtml(qText) + "</p>";
       if (questionIsRequired(q)) {
-        html += '<p class="pp-required-note">* Required question</p>';
+        html +=
+          '<p class="pp-required-note">' +
+          escapeHtml(t("required_question")) +
+          "</p>";
       } else {
-        html += '<p class="pp-optional-note">Optional question</p>';
+        html +=
+          '<p class="pp-optional-note">' +
+          escapeHtml(t("optional_question")) +
+          "</p>";
       }
 
       if (type === "choice" || type === "choice_and_text") {
@@ -1114,7 +1212,9 @@
         var nval = metaVal(existing, "poll_numeric");
         if (nval === undefined) nval = "";
         html +=
-          '<div class="pp-field"><label for="pp-numeric">Your answer</label>' +
+          '<div class="pp-field"><label for="pp-numeric">' +
+          escapeHtml(t("your_answer")) +
+          "</label>" +
           '<input id="pp-numeric" type="number" value="' +
           escapeHtml(nval) +
           '" /></div>';
@@ -1122,7 +1222,9 @@
       if (type === "date") {
         var dval = dateToInputValue(metaVal(existing, "poll_date"));
         html +=
-          '<div class="pp-field"><label for="pp-date">Your answer</label>' +
+          '<div class="pp-field"><label for="pp-date">' +
+          escapeHtml(t("your_answer")) +
+          "</label>" +
           '<input id="pp-date" type="date" value="' +
           escapeHtml(dval) +
           '" /></div>';
@@ -1132,8 +1234,8 @@
         var prompt =
           metaVal(q, "poll_text_prompt") ||
           (type === "choice_and_text"
-            ? "Additional comments (optional)"
-            : "Your answer");
+            ? t("additional_comments")
+            : t("your_answer"));
         var requiredNote =
           type === "free_text"
             ? ""
@@ -1154,30 +1256,48 @@
     html +=
       '<button type="button" id="pp-prev"' +
       (state.index === 0 ? " disabled" : "") +
-      ">Previous</button>";
+      ">" +
+      escapeHtml(t("previous")) +
+      "</button>";
     var isLast = state.index === state.items.length - 1;
     var readOnly = isReadOnly();
     var canSkip = !readOnly && !isLast && isAnswerable(q);
     html += '<div class="pp-actions-end">';
     if (canSkip) {
       html +=
-        '<button type="button" class="pp-skip" id="pp-skip" title="Leave unanswered and go to the next item">Skip</button>';
+        '<button type="button" class="pp-skip" id="pp-skip" title="' +
+        escapeHtml(t("skip_title")) +
+        '">' +
+        escapeHtml(t("skip")) +
+        "</button>";
     }
     if (readOnly) {
       if (!isLast) {
         html +=
-          '<button type="button" class="primary" id="pp-next">Next</button>';
+          '<button type="button" class="primary" id="pp-next">' +
+          escapeHtml(t("next")) +
+          "</button>";
       } else if (state.preview) {
-        html += '<span class="pp-muted pp-preview-end">End of preview</span>';
+        html +=
+          '<span class="pp-muted pp-preview-end">' +
+          escapeHtml(t("end_of_preview")) +
+          "</span>";
       } else {
-        html += '<span class="pp-muted pp-preview-end">End of review</span>';
+        html +=
+          '<span class="pp-muted pp-preview-end">' +
+          escapeHtml(t("end_of_review")) +
+          "</span>";
       }
     } else if (isLast) {
       html +=
-        '<button type="button" class="primary" id="pp-accept">Accept &amp; finish</button>';
+        '<button type="button" class="primary" id="pp-accept">' +
+        escapeHtml(t("accept_finish")) +
+        "</button>";
     } else {
       html +=
-        '<button type="button" class="primary" id="pp-next">Next</button>';
+        '<button type="button" class="primary" id="pp-next">' +
+        escapeHtml(t("next")) +
+        "</button>";
     }
     html += "</div></div>";
 
@@ -1301,15 +1421,15 @@
               );
             });
         if (missingRequired.length) {
-          var blockMsg = PR
-            ? PR.finishBlockedMessage(missingRequired.length)
-            : missingRequired.length +
-              " required question(s) still unanswered. Open the table of contents to find them.";
+          var blockMsg =
+            missingRequired.length === 1
+              ? t("finish_blocked_one")
+              : t("finish_blocked_many", { count: missingRequired.length });
           var goToc = await openConfirmModal({
-            title: "Required questions missing",
+            title: t("required_missing_title"),
             message: blockMsg,
-            confirmLabel: "Open table of contents",
-            cancelLabel: "Keep editing",
+            confirmLabel: t("open_toc"),
+            cancelLabel: t("keep_editing"),
           });
           if (goToc) {
             state.tocOpen = true;
@@ -1318,21 +1438,18 @@
           return;
         }
         var left = unansweredCount();
-        var msg =
-          "Once finished, you will not be able to change answers unless an administrator reopens the session.";
+        var msg = t("finish_body");
         if (left > 0) {
           msg =
             (left === 1
-              ? "1 optional question is still unanswered. "
-              : left + " optional questions are still unanswered. ") +
-            "Finish anyway? " +
-            msg;
+              ? t("finish_optional_one")
+              : t("finish_optional_many", { count: left })) + msg;
         }
         var ok = await openConfirmModal({
-          title: "Finish this session?",
+          title: t("finish_title"),
           message: msg,
-          confirmLabel: "Accept & finish",
-          cancelLabel: "Keep editing",
+          confirmLabel: t("accept_finish"),
+          cancelLabel: t("keep_editing"),
         });
         if (!ok) return;
         setBusy(true);
@@ -1390,7 +1507,7 @@
       template: CONFIG.templates.Answer,
       metadata: metadata,
       published: false,
-      language: "en",
+      language: entityLanguage(),
     };
     if (existing) {
       payload._id = existing._id;
@@ -1459,7 +1576,7 @@
       title: state.session.title,
       template: CONFIG.templates.Session,
       published: false,
-      language: "en",
+      language: entityLanguage(),
       metadata: buildSessionMetadata(),
     };
     var saved = await api("POST", "/api/entities", payload);
@@ -1477,7 +1594,7 @@
       title: state.session.title,
       template: CONFIG.templates.Session,
       published: false,
-      language: "en",
+      language: entityLanguage(),
       metadata: metadata,
     };
     var saved = await api("POST", "/api/entities", payload);
@@ -1511,9 +1628,7 @@
       );
     });
     if (!match) {
-      throw new Error(
-        "No session found for this poll and token. Ask an admin for a valid session link.",
-      );
+      throw new Error(t("session_not_found"));
     }
     state.session = match;
     if (
@@ -1579,7 +1694,7 @@
   function renderSorryPage(opts) {
     opts = opts || {};
     var site = opts.siteName || "Uwazi";
-    var title = opts.title || "We couldn't open this poll";
+    var title = opts.title || t("sorry_title");
     var message = opts.message || "";
     var hint = opts.hint || "";
     var html = "";
@@ -1603,6 +1718,7 @@
     state.token = params.get("token") || "";
     state.preview = params.get("preview") === "1";
     setPreviewBanner(state.preview);
+    await resolveActiveLocale();
     if (!state.pollId || !state.token) {
       var siteMissing = await loadSiteName();
       var missingBits = [];
@@ -1610,12 +1726,11 @@
       if (!state.token) missingBits.push("session token");
       renderSorryPage({
         siteName: siteMissing,
-        title: "We couldn't open this poll",
-        message:
-          "This link is missing a " +
-          missingBits.join(" and a ") +
-          ". Polls can only be opened from a session invite.",
-        hint: "Ask your administrator for a link from Poll admin → Sessions (it includes both poll and token).",
+        title: t("sorry_title"),
+        message: t("sorry_missing_message", {
+          bits: missingBits.join(" / "),
+        }),
+        hint: t("sorry_missing_hint"),
       });
       return;
     }
@@ -1625,14 +1740,16 @@
       var siteLogin = await loadSiteName();
       renderSorryPage({
         siteName: siteLogin,
-        title: "Sign in to continue",
-        message: "You need to be logged in to answer this poll.",
-        hint: "Log in to this collection, then open your session link again.",
+        title: t("sign_in_title"),
+        message: t("sign_in_message"),
+        hint: t("sign_in_hint"),
       });
       return;
     }
 
-    renderShell('<p class="pp-muted">Loading poll…</p>');
+    renderShell(
+      '<p class="pp-muted">' + escapeHtml(t("loading_poll")) + "</p>",
+    );
 
     try {
       await resolveConfigFromInstance();
@@ -1653,9 +1770,9 @@
         var siteEmpty = await loadSiteName();
         renderSorryPage({
           siteName: siteEmpty,
-          title: "This poll is empty",
-          message: "There are no questions to answer yet.",
-          hint: "Check back later, or ask your administrator if you expected content here.",
+          title: t("sorry_empty_title"),
+          message: t("sorry_empty_message"),
+          hint: t("sorry_empty_hint"),
         });
         return;
       }
@@ -1692,9 +1809,9 @@
       var msg = e.message || String(e);
       renderSorryPage({
         siteName: siteErr,
-        title: "We couldn't open this poll",
+        title: t("sorry_title"),
         message: msg,
-        hint: "If you were given a session link, confirm it is complete and still valid, or ask your administrator for a new one.",
+        hint: t("sorry_hint"),
       });
     }
   }

@@ -30,7 +30,12 @@ function readPageFiles(folder) {
       "utf8",
     );
     const exp = fs.readFileSync(path.join(root, "lib/poll-export.js"), "utf8");
-    script = req + "\n" + exp + "\n" + script;
+    const i18n = fs.readFileSync(path.join(root, "lib/poll-i18n.js"), "utf8");
+    script = req + "\n" + exp + "\n" + i18n + "\n" + script;
+  }
+  if (dir === "hub") {
+    const i18n = fs.readFileSync(path.join(root, "lib/poll-i18n.js"), "utf8");
+    script = i18n + "\n" + script;
   }
   return {
     content: fs.readFileSync(path.join(root, dir, "content.html"), "utf8"),
@@ -97,12 +102,22 @@ await withSession(async (api) => {
 
     if (ed && ed.locales) {
       const locales = ed.locales || {};
-      const en = locales.en || {};
-      const draft = { ...(en.draft || {}) };
-      draft.css = files.css;
-      draft.script = files.script;
-      draft.content = files.content;
-      locales.en = { title: en.title || title, draft };
+      // Same script/css/content for every installed page locale (UI i18n is
+      // handled at runtime via PollI18n + URL locale, not per-locale Page JS).
+      const localeKeys = Object.keys(locales).length
+        ? Object.keys(locales)
+        : ["en"];
+      for (const key of localeKeys) {
+        const prev = locales[key] || {};
+        const draft = { ...(prev.draft || {}) };
+        draft.css = files.css;
+        draft.script = files.script;
+        draft.content = files.content;
+        locales[key] = {
+          title: prev.title || title,
+          draft,
+        };
+      }
       await api("POST", "/api/pages", {
         _id: ed._id,
         sharedId: ed.sharedId,
@@ -114,7 +129,13 @@ await withSession(async (api) => {
         sharedId,
         release_message: "uwazi-polls seed",
       });
-      console.log("published", title, "v" + (rel.version || "?"), sharedId);
+      console.log(
+        "published",
+        title,
+        "v" + (rel.version || "?"),
+        sharedId,
+        "locales=" + localeKeys.join(","),
+      );
     } else {
       // Legacy metadata pages
       await api("POST", "/api/pages", {
@@ -141,11 +162,13 @@ await withSession(async (api) => {
 
   const admin = await upsert("admin", pagesMeta.admin);
   const player = await upsert("player", pagesMeta.player);
+  const hub = pagesMeta.hub ? await upsert("hub", pagesMeta.hub) : null;
 
   const local = {
     host: baseURL(),
     admin,
     player,
+    ...(hub ? { hub } : {}),
     updatedAt: new Date().toISOString(),
   };
   fs.writeFileSync(
@@ -159,6 +182,7 @@ await withSession(async (api) => {
     `POLL_PASSWORD=${env("POLL_PASSWORD", "change this password now")}`,
     `POLL_ADMIN_PATH=${admin.path}`,
     `POLL_PLAYER_PATH=${player.path}`,
+    ...(hub ? [`POLL_HUB_PATH=${hub.path}`] : []),
     "",
   ].join("\n");
   fs.writeFileSync(path.join(root, ".env.ci"), envCi);
