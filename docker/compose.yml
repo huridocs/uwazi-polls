@@ -82,6 +82,7 @@ services:
       - '3000:3000'
     environment:
       NODE_ENV: production
+      # App config prefixes mongodb://; keep a bare hostname (not for scripts/bash.js).
       DBHOST: mongo
       DATABASE_NAME: ${DATABASE_NAME:-uwazi_polls_ci}
       INDEX_NAME: ${INDEX_NAME:-uwazi_polls_ci}
@@ -95,6 +96,8 @@ services:
       POSTGRES_PASSWORD: admin
       POSTGRES_APP_USER: admin
       POSTGRES_APP_PASSWORD: admin
+      # Match production cut-over: entities/settings/users live in Postgres.
+      FEATURE_FLAG_POSTGRES_CORE: 'true'
       FILES_ROOT_PATH: /app
     volumes:
       - ../.uwazi/log:/app/log

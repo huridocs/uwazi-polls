@@ -65,8 +65,8 @@ Requires Docker, Node 20+, curl, and enough RAM for Elasticsearch (~1GB+).
 
 1. `docker compose` — Mongo, Elasticsearch, Redis, Postgres
 2. Pull `ghcr.io/huridocs/uwazi` (`UWAZI_VERSION`, default `latest`)
-3. One-shot blank-state (`--force --new`: Mongo dump + Postgres migrate + reindex)
-4. Start the Uwazi container, wait until HTTP responds
+3. Postgres-core init: `yarn migrate --new`, then `yarn uwazi db blank-state restore --tenant default --force`
+4. Start the Uwazi container with `FEATURE_FLAG_POSTGRES_CORE=true`, wait until HTTP responds
 5. `yarn seed` against that instance (writes `.env.ci`)
 
 ## SurveyMonkey import / export

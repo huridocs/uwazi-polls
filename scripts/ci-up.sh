@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start dockerized deps + official Uwazi GHCR image, blank-state, then seed polls.
+# Start dockerized deps + official Uwazi GHCR image (Postgres-core), then seed polls.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -16,74 +16,17 @@ export POLL_USERNAME="${POLL_USERNAME:-admin}"
 export POLL_PASSWORD="${POLL_PASSWORD:-change this password now}"
 
 mkdir -p "$UWAZI_DIR"/{log,uploaded_documents,custom_uploads,temporal_files}
-# Image runs as uid uwazi; keep bind mounts writable.
 chmod -R a+rwX "$UWAZI_DIR/log" "$UWAZI_DIR/uploaded_documents" \
   "$UWAZI_DIR/custom_uploads" "$UWAZI_DIR/temporal_files" 2>/dev/null || true
 
-ensure_mongo_cli() {
-  local arch host_arch tools_arch mongosh_arch
-  host_arch="$(uname -m)"
-  case "$host_arch" in
-    x86_64)
-      tools_arch=x86_64
-      mongosh_arch=x64
-      ;;
-    aarch64|arm64)
-      tools_arch=arm64
-      mongosh_arch=arm64
-      ;;
-    *)
-      echo "unsupported arch for mongodb cli: $host_arch"
-      exit 1
-      ;;
-  esac
-
-  local bin_dir="$UWAZI_DIR/mongodb-cli/bin"
-  mkdir -p "$bin_dir"
-  export PATH="$bin_dir:$PATH"
-
-  if ! command -v mongorestore >/dev/null 2>&1; then
-    echo "==> installing MongoDB Database Tools (mongorestore)"
-    local tools_ver="${MONGODB_TOOLS_VERSION:-100.12.0}"
-    local tools_dist="mongodb-database-tools-ubuntu2204-${tools_arch}-${tools_ver}"
-    local tools_url="https://fastdl.mongodb.org/tools/db/${tools_dist}.tgz"
-    local tools_dest="$UWAZI_DIR/mongodb-cli/tools"
-    mkdir -p "$tools_dest"
-    curl -fsSL "$tools_url" -o "$tools_dest/tools.tgz"
-    tar -xzf "$tools_dest/tools.tgz" -C "$tools_dest" --strip-components=1
-    ln -sfn "$tools_dest/bin/"* "$bin_dir/"
-  fi
-
-  if ! command -v mongosh >/dev/null 2>&1; then
-    echo "==> installing mongosh"
-    local sh_ver="${MONGOSH_VERSION:-2.5.0}"
-    local sh_dist="mongosh-${sh_ver}-linux-${mongosh_arch}"
-    local sh_url="https://downloads.mongodb.com/compass/${sh_dist}.tgz"
-    local sh_dest="$UWAZI_DIR/mongodb-cli/mongosh"
-    mkdir -p "$sh_dest"
-    curl -fsSL "$sh_url" -o "$sh_dest/mongosh.tgz"
-    tar -xzf "$sh_dest/mongosh.tgz" -C "$sh_dest" --strip-components=1
-    ln -sfn "$sh_dest/bin/mongosh" "$bin_dir/mongosh"
-  fi
-
-  command -v mongorestore >/dev/null
-  command -v mongosh >/dev/null
-  echo "mongorestore at $(command -v mongorestore)"
-  echo "mongosh at $(command -v mongosh)"
-}
-
 uwazi_run() {
-  # One-shot on the compose network with host mongocli tools on PATH.
-  # --user root: corepack enable / yarn (blank_state migrate) need write under /usr/local.
+  # One-shot on the compose network. --user root: corepack enable needs /usr/local.
   "${COMPOSE[@]}" run --rm --no-deps --user root \
-    -v "$UWAZI_DIR/mongodb-cli/bin:/mongo-tools:ro" \
-    -e "PATH=/mongo-tools:/usr/local/bin:/usr/bin:/bin" \
     -e "DATABASE_NAME=$DB_NAME" \
     -e "INDEX_NAME=$DB_NAME" \
+    -e "FEATURE_FLAG_POSTGRES_CORE=true" \
     "$@"
 }
-
-ensure_mongo_cli
 
 echo "==> docker compose up (deps)"
 "${COMPOSE[@]}" up -d mongo elasticsearch redis postgres
@@ -134,15 +77,23 @@ done
 echo "==> pull Uwazi image (ghcr.io/huridocs/uwazi:$UWAZI_VERSION)"
 "${COMPOSE[@]}" pull uwazi
 
-echo "==> blank-state + migrate --new + reindex ($DB_NAME)"
-# blank_state.sh invokes yarn migrate / reindex; enable Corepack Yarn in the image.
+echo "==> Postgres schema (yarn migrate --new)"
+# Bare DBHOST=mongo is fine for app config (it prefixes mongodb://). Do not use
+# scripts/bash.js here — that path requires a full Mongo URI.
 uwazi_run --entrypoint sh uwazi -c "
   set -euo pipefail
   corepack enable
-  node scripts/bash.js ./database/blank_state.sh \"$DB_NAME\" mongo --force --new
+  yarn migrate --new
 "
 
-echo "==> starting Uwazi backend"
+echo "==> Postgres blank-state restore (default tenant)"
+uwazi_run --entrypoint sh uwazi -c "
+  set -euo pipefail
+  corepack enable
+  yarn uwazi db blank-state restore --tenant default --force
+"
+
+echo "==> starting Uwazi backend (postgresCore)"
 "${COMPOSE[@]}" up -d uwazi
 
 echo "==> waiting for HTTP"
@@ -167,4 +118,4 @@ done
 echo "==> seed poll schema + pages"
 yarn seed
 
-echo "ci-up complete (UWAZI_VERSION=$UWAZI_VERSION)"
+echo "ci-up complete (UWAZI_VERSION=$UWAZI_VERSION, postgresCore=true)"
