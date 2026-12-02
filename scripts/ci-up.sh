@@ -78,8 +78,9 @@ echo "==> pull Uwazi image (ghcr.io/huridocs/uwazi:$UWAZI_VERSION)"
 "${COMPOSE[@]}" pull uwazi
 
 echo "==> Postgres schema (yarn migrate --new)"
-# Bare DBHOST=mongo is fine for app config (it prefixes mongodb://). Do not use
-# scripts/bash.js here — that path requires a full Mongo URI.
+# Empty PG starts at schema v0: migrate --new applies the current schema (and any
+# no-op data steps). The committed blank_state.uwazidump is data-only and must
+# match that schema version — it is not a full DB substitute.
 uwazi_run --entrypoint sh uwazi -c "
   set -euo pipefail
   corepack enable
@@ -87,6 +88,7 @@ uwazi_run --entrypoint sh uwazi -c "
 "
 
 echo "==> Postgres blank-state restore (default tenant)"
+# Production CLI requires MONGO_URI + REDIS_HOST (compose provides them).
 uwazi_run --entrypoint sh uwazi -c "
   set -euo pipefail
   corepack enable
