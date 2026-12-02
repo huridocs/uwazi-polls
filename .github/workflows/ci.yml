@@ -36,7 +36,8 @@ jobs:
 
       - name: Start dockerized Uwazi + seed
         run: yarn ci:up
-        # ci-up installs mongorestore if missing (required by yarn blank-state)
+        # ci-up: compose deps + ghcr.io/huridocs/uwazi, blank-state, seed
+        # Optional: UWAZI_VERSION=1.229.366 to pin the image tag (default: latest)
 
       - name: Run Playwright
         run: yarn test

@@ -64,9 +64,9 @@ Requires Docker, Node 20+, curl, and enough RAM for Elasticsearch (~1GB+).
 `scripts/ci-up.sh` roughly:
 
 1. `docker compose` — Mongo, Elasticsearch, Redis, Postgres
-2. Download/extract the published Uwazi release into `.uwazi/latest`
-3. `yarn blank-state` (Mongo) then `yarn migrate --new` (Postgres schema)
-4. Start the server, wait until HTTP responds
+2. Pull `ghcr.io/huridocs/uwazi` (`UWAZI_VERSION`, default `latest`)
+3. One-shot blank-state (`--force --new`: Mongo dump + Postgres migrate + reindex)
+4. Start the Uwazi container, wait until HTTP responds
 5. `yarn seed` against that instance (writes `.env.ci`)
 
 ## SurveyMonkey import / export

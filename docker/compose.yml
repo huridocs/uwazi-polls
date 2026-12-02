@@ -1,5 +1,5 @@
-# Infrastructure for a disposable Uwazi used by Playwright CI / local docker runs.
-# Uwazi app itself is started by scripts/ci-up.sh from the official release tarball.
+# Disposable Uwazi stack for Playwright CI / local docker runs.
+# App image: ghcr.io/huridocs/uwazi (pin with UWAZI_VERSION).
 
 services:
   mongo:
@@ -23,9 +23,11 @@ services:
       - bash
       - -c
       - |
+        # Member host must be the compose service name so other containers
+        # (uwazi) can reach the replica set — not localhost.
         mongosh --host mongo:27017 --eval '
           try { rs.status() } catch (e) {
-            rs.initiate({_id: "uwazi_replica_set", members: [{_id: 0, host: "localhost:27017"}]});
+            rs.initiate({_id: "uwazi_replica_set", members: [{_id: 0, host: "mongo:27017"}]});
           }
         '
 
@@ -59,3 +61,43 @@ services:
       POSTGRES_DB: uwazi_development
     ports:
       - '5432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U admin -d uwazi_development']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  uwazi:
+    image: ghcr.io/huridocs/uwazi:${UWAZI_VERSION:-latest}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - '3000:3000'
+    environment:
+      NODE_ENV: production
+      DBHOST: mongo
+      DATABASE_NAME: ${DATABASE_NAME:-uwazi_polls_ci}
+      INDEX_NAME: ${INDEX_NAME:-uwazi_polls_ci}
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: '5432'
+      POSTGRES_DB: uwazi_development
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin
+      POSTGRES_APP_USER: admin
+      POSTGRES_APP_PASSWORD: admin
+      FILES_ROOT_PATH: /app
+    volumes:
+      - ../.uwazi/log:/app/log
+      - ../.uwazi/uploaded_documents:/app/uploaded_documents
+      - ../.uwazi/custom_uploads:/app/custom_uploads
+      - ../.uwazi/temporal_files:/app/temporal_files
