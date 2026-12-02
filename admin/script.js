@@ -4160,7 +4160,7 @@
       .replace(/^-|-$/g, "")
       .slice(0, 50);
     downloadText(
-      (poll || "poll") + "-sessions-wide.csv",
+      (poll || "poll") + "-sessions-by-question.csv",
       exportApi.buildWideCsv(snapshots),
       "text/csv;charset=utf-8",
     );
@@ -5059,7 +5059,7 @@
       '<button type="button" class="pa-btn primary" id="pa-add-session">New session</button>';
     if (state.sessions.length) {
       html +=
-        '<button type="button" class="pa-btn" id="pa-export-all-csv" title="One row per session, columns per question">Export all CSV</button>';
+        '<button type="button" class="pa-btn" id="pa-export-all-csv" title="One row per question, columns per session (respondent)">Export all CSV</button>';
     }
     html += "</div>";
     html += errorHtml();

@@ -117,7 +117,7 @@ describe("PollExport.buildLongCsv", () => {
 });
 
 describe("PollExport.buildWideCsv", () => {
-  it("emits one row per session and columns per answerable question", () => {
+  it("emits one row per question and one column per session (respondent header)", () => {
     const a = snapshot();
     const b = snapshot({
       session: {
@@ -138,16 +138,47 @@ describe("PollExport.buildWideCsv", () => {
     });
     const csv = PE.buildWideCsv([a, b]);
     const lines = csv.trim().split(/\r?\n/);
-    assert.equal(lines.length, 3); // header + 2 sessions
-    assert.match(lines[0], /session_shared_id/);
-    assert.match(lines[0], /respondent/);
-    assert.match(lines[0], /S1\.Q2 Pick one/);
-    assert.match(lines[1], /Alice/);
-    assert.match(lines[1], /Yes/);
-    assert.match(lines[1], /UNANSWERED/);
-    assert.match(lines[2], /Bob/);
-    assert.match(lines[2], /UNANSWERED/); // q1
-    assert.match(lines[2], /Bob says/);
+    assert.equal(lines.length, 4); // header + 3 answerable questions
+    assert.equal(
+      lines[0],
+      "section_number,section_title,question_number,question_text,question_type,required,Alice,Bob",
+    );
+    assert.match(lines[1], /^1,Intro,2,Pick one,choice,yes,Yes,UNANSWERED$/);
+    assert.match(lines[2], /^2,Details,1,Comment,free_text,no,UNANSWERED,Bob says$/);
+    assert.match(lines[3], /^2,Details,2,When,date,yes,2026-06-15,2026-06-15$/);
+  });
+
+  it("uses UNNAMED and disambiguates duplicate respondent names", () => {
+    const a = snapshot({
+      session: {
+        sharedId: "sess1",
+        respondent: "Maria",
+        status: "accepted",
+        token: "t1",
+      },
+    });
+    const b = snapshot({
+      session: {
+        sharedId: "sess2",
+        respondent: "  ",
+        status: "accepted",
+        token: "t2",
+      },
+    });
+    const c = snapshot({
+      session: {
+        sharedId: "sess3",
+        respondent: "Maria",
+        status: "accepted",
+        token: "t3",
+      },
+    });
+    const csv = PE.buildWideCsv([a, b, c]);
+    const header = csv.trim().split(/\r?\n/)[0];
+    assert.equal(
+      header,
+      "section_number,section_title,question_number,question_text,question_type,required,Maria,UNNAMED,Maria (2)",
+    );
   });
 });
 
